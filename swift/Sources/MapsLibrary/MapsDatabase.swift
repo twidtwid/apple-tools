@@ -293,7 +293,9 @@ public final class MapsDatabase {
     let cols = try columns(db, of: table)
     let collections = cols.filter(isCollectionsColumn)
     let places = cols.filter(isPlacesColumn)
-    guard collections.count == 1, places.count == 1 else { return nil }
+    // The table and its Collection column must identify the same entity.
+    let expected = table.replacingOccurrences(of: "PLACES", with: "COLLECTIONS")
+    guard collections == [expected], places.count == 1 else { return nil }
     return MapsGuideJoin(
       table: table, collectionsColumn: collections[0], placesColumn: places[0])
   }

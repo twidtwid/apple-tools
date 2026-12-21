@@ -216,10 +216,55 @@ final class MapsDatabaseTests: XCTestCase {
       MapsGuideJoin.derived(collectionEntity: 7, itemEntity: 8))
   }
 
+  func testMacOS26JoinWithoutEntityMap() throws {
+    let fixture = try MapsFixture(os: .macos26)
+    try fixture.run("DROP TABLE Z_PRIMARYKEY;")
+    XCTAssertEqual(
+      try fixture.database().guideJoin,
+      MapsGuideJoin.derived(collectionEntity: 6, itemEntity: 7))
+  }
+
+  func testEntityMapSelectsMacOS27JoinWhenTwoTablesMatch() throws {
+    let fixture = try MapsFixture()
+    try fixture.run(MapsFixture.macos26Join)
+    try fixture.run(
+      """
+      UPDATE Z_PRIMARYKEY SET Z_ENT = 8 WHERE Z_NAME = 'CollectionItem';
+      UPDATE Z_PRIMARYKEY SET Z_ENT = 7 WHERE Z_NAME = 'Collection';
+      """)
+    XCTAssertEqual(
+      try fixture.database().guideJoin,
+      MapsGuideJoin.derived(collectionEntity: 7, itemEntity: 8))
+  }
+
+  func testStaleEntityMapFallsBackToExistingJoin() throws {
+    let fixture = try MapsFixture(os: .macos26)
+    try fixture.run("UPDATE Z_PRIMARYKEY SET Z_ENT = Z_ENT + 10;")
+    XCTAssertEqual(try fixture.database().guideJoin.table, "Z_6PLACES")
+  }
+
+  func testAmbiguousJoinWithoutEntityMapIsASchemaError() throws {
+    let fixture = try MapsFixture(os: .macos26)
+    try fixture.run("DROP TABLE Z_PRIMARYKEY;")
+    try fixture.run(MapsFixture.macos27Join)
+    XCTAssertThrowsError(try fixture.database()) { error in
+      XCTAssertEqual(MapsStoreError.accessFailure(for: error), .schema)
+    }
+  }
+
+  func testFallbackRequiresMatchingCollectionEntity() throws {
+    let fixture = try MapsFixture()
+    try fixture.run("ALTER TABLE Z_7PLACES RENAME COLUMN Z_7COLLECTIONS TO Z_9COLLECTIONS;")
+    XCTAssertThrowsError(try fixture.database()) { error in
+      XCTAssertEqual(MapsStoreError.accessFailure(for: error), .schema)
+    }
+  }
+
   func testAStoreWithNoGuideJoinIsASchemaError() throws {
     let fixture = try MapsFixture()
     try fixture.run("DROP TABLE Z_7PLACES;")
     XCTAssertThrowsError(try fixture.database()) { error in
+      XCTAssertFalse(error.localizedDescription.contains("Full Disk Access"))
       XCTAssertEqual((error as? MapsStoreError)?.accessFailure, .schema, "\(error)")
     }
   }
@@ -620,7 +665,9 @@ final class GuideStoreTests: XCTestCase {
   }
 
   func testGuidesOnAMacOS26Store() throws {
-    let guides = try populated(os: .macos26).guides().guides()
+    let store = try populated(os: .macos26).guides()
+    XCTAssertEqual(try store.orphanedItemCount(), 1)
+    let guides = try store.guides()
     XCTAssertEqual(guides.map(\.title), ["Boulder Playgrounds", "2024 Chicago"])
     XCTAssertEqual(guides[0].places.map(\.name), ["Christensen Park", "The good swings"])
   }
